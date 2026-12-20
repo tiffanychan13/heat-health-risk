@@ -21,3 +21,10 @@
 ## Open questions
 - Reporting lag and completeness of the daily ED series.
 - How many years of archived MOS forecasts line up with the ED series.
+
+## Final report (December 2026): what changed
+- **Decision:** a single citywide yes/no activation for the next day, at 8 a.m. Neighborhood targeting was retired at Milestone 3.
+- **Verified, no longer assumed:** ED counts are published around noon and cover through the previous day, so at 8 a.m. the newest count is t-2 (see `heatrisk.vintages`). The 12 UTC forecast run is not available at 8 a.m.; the 00 UTC run is used.
+- **Fixed design constant:** high-burden cutoff kappa = 14 visits (90th percentile, May-Sep 2021-22).
+- **Still assumed:** that activation is beneficial on high-burden days (not identifiable from these data), and that one station (LaGuardia) represents citywide exposure.
+- **Open:** cause of the 2025-26 rise in counts on cool days; dollar and staff costs of an activation; lead time needed to staff extra activations.

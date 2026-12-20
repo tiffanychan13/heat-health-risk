@@ -1,84 +1,93 @@
-# Heat-Risk Activation: Forecast-Driven Decision Support for Heat-Response Interventions in New York City
+# Risk-Based Heat-Response Activation in New York City
 
-Tiffany Chan, ESE 5971 Practicum in Data Analytics and Statistics
+Tiffany Chan · ESE 5971 Practicum in Data Analytics and Statistics · Fall 2026
+
+**Final report:** [`notebooks/04_final_report.ipynb`](notebooks/04_final_report.ipynb) (saved with outputs) · **Graded version:** tag `final-report`
 
 ## Project objective
 
-New York City can respond to forecast heat by issuing advisories, opening cooling centers, and sending outreach teams to vulnerable neighborhoods. These actions cost staff time and money, so the city has to decide when they are worth it.
+Each warm-season morning, NYC Emergency Management decides whether to activate the citywide heat-response package (cooling centers, outreach, messaging) for the next day. The current trigger is a fixed forecast heat index: 100°F on any day, or 95°F on two consecutive days.
 
-This project asks: at the time a weather forecast is issued, how likely is it that citywide heat-related emergency department (ED) visits will be elevated 3 to 7 days later? The predicted probability is then used to recommend whether to escalate the heat response and how many neighborhoods to cover.
+This project estimates, from information public at 8 a.m., the probability $p_t$ that tomorrow will be a *high-burden day* (at least 14 heat-related ED visits citywide). It activates when $p_t \ge 1/(1+c)$, where $c$ is how many false alarms the city would trade for one missed high-burden day. The project then asks how much of any improvement over the current rule comes from **better information** and how much from **activating more often**.
 
-The project has two levels:
-
-1. **When to act (citywide, learned from data).** Estimate p̂_t, the probability that daily heat-related ED visits exceed a threshold κ at least once in days t+3 to t+7, using NWS forecasts, recent heat, and recent ED counts.
-2. **Where to focus (neighborhood, rule-based).** If the city escalates, neighborhoods are prioritized by the NYC Heat Vulnerability Index (HVI). Higher predicted risk extends the response from HVI 5 neighborhoods to HVI 4 and 5, then citywide.
-
-Daily ED data are only published for the whole city, so the model does not predict neighborhood-level risk. The data also cannot show how much the interventions actually reduce ED visits, so that effect is treated as an assumed range (about 0 to 15 percent) rather than estimated. Results are predictive, not causal.
+**Main finding.** A forecast-only model (forecasts for today, tomorrow and the day after, plus day of season) catches 42 of 48 high-burden days in held-out 2023–25 seasons, at about 25 activation days per season. NYC's rule catches 30 at about 12 per season. **At NYC's own activation count, the model catches 32 vs. 30** (95% block-bootstrap interval for the difference: −2 to +3). Prediction quality is high, but its incremental decision value at equal resources is small. ED counts are published around noon for the previous day, so at 8 a.m. they lag at least two days, and they add no predictive value.
 
 ## Repository organization
 
 ```
 heat-health-risk/
-  README.md
-  requirements.txt
-  pyproject.toml
+  README.md                 this file
+  requirements.txt          minimum package versions
+  requirements-lock.txt     exact versions used for the final report
+  pyproject.toml            installs src/heatrisk as a package
   notebooks/
-    milestone2_analysis.ipynb   main Milestone 2 analysis
+    04_final_report.ipynb      FINAL ANALYTICAL REPORT (run this)
+    01_data_exploration_and_cleaning.ipynb   EDA record (Milestone 3)
+    milestone2_analysis.ipynb                Milestone 2 record (superseded)
   src/heatrisk/
-    data.py                     folder paths and a CSV loader
-    download.py                 re-downloads the NYC Health files
-    decision.py                 cost-based activation threshold (early version)
-  tests/                        unit tests for decision.py
+    data.py          loaders for ED, forecast and alert files
+    features.py      decision-day tables; build_eligible_table + check_eligibility (8 a.m. release rules)
+    vintages.py      rebuilds every published version of the ED files from the DOHMH git history
+    models.py        L2 logistic regression and negative-binomial count model
+    validation.py    expanding-window evaluation with nested forward-chaining selection; feature sets
+    policies.py      decision loss, threshold 1/(1+c), NYC and comparison rules, budgeted policies
+    evaluate.py      per-season tables, calibration, budget curves, block bootstrap, episodes
+    plots.py         figure style
+    download.py      re-downloads the pinned NYC Health files
+    decision.py      superseded Milestone 2 helper (kept so old notebooks run)
+  tests/
+    test_data_features.py   loaders and Milestone 3 table (13 tests)
+    test_decision.py        superseded helper
+    test_final.py           expected-loss example, timestamp eligibility, fold isolation, policies (12 tests)
   data/
-    README.md                   what each data folder contains
-    raw/                        source files, unchanged
-    external/                   reference data (HVI, cooling sites)
-    processed/                  empty for now
-  reports/
-    figures/                    figures saved by the notebook
-    milestones/                 milestone dossiers
-  docs/
-    data_log.md                 where each file came from and first checks
-    assumptions.md              working assumptions and open questions
+    raw/ehdp/heat-syndrome/            ED counts (EHDP files)
+    raw/ehdp/heat-syndrome-vintages/   ed_vintages.csv: 566 published versions with timestamps
+    raw/iem/mos/                       NWS MEX forecasts, LaGuardia, 2021-2026
+    raw/iem/alerts/                    NWS watches, warnings, advisories, zone NYZ072
+    external/                          HVI and cooling-site reference files (not used in the final model)
+  reports/figures/          final_fig1..5 are produced by the final notebook
+  docs/data_log.md          provenance of every file
+  docs/assumptions.md       assumptions and open questions
 ```
 
-## Dependencies
+## Environment setup
 
-Python 3.10 or newer. Packages are listed in `requirements.txt` (pandas, numpy, scikit-learn, matplotlib, and Jupyter). To set up an environment:
+Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt    # or requirements-lock.txt for the exact versions
 pip install -e .
 ```
 
-## How to run
+## Execution order
 
-1. Clone the repository. All data needed for the analysis is already included under `data/`.
-2. Install the dependencies (above).
-3. Open `notebooks/milestone2_analysis.ipynb` in Jupyter or VS Code, choose Restart Kernel, then Run All. It takes under a minute and writes four figures to `reports/figures/`.
-4. Optional: run `pytest` from the repository root to test `decision.py`.
+1. `pytest` (25 tests, a few seconds).
+2. Open `notebooks/04_final_report.ipynb`, choose Restart Kernel, then Run All (about 30 seconds). Alternatively:
+   `jupyter nbconvert --to notebook --execute notebooks/04_final_report.ipynb --inplace`
+3. The notebook writes `reports/figures/final_fig1..5`. Nothing needs to be run before it: it reads the raw files and builds every table in memory.
 
-Nothing has to be run before the notebook. It reads the raw files directly and builds the analysis table in memory.
+The only random step is the block bootstrap (seed 5971). There are no credentials, external services or GPU requirements.
 
-## Data origin and access
+## Data acquisition and processing
 
-All data are public and aggregated. No individual-level or confidential records are used. The files are small, so they are committed to the repository.
+All data are public, aggregated and committed to the repository. No individual-level records are used.
 
-- **Heat-related ED visits** (`data/raw/ehdp/heat-syndrome/`): daily citywide counts of suspected heat-related ED visits and the daily maximum heat at LaGuardia, May to September, 2017 to 2026. Published by the NYC Department of Health on the Environment and Health Data Portal and its GitHub repository, nychealth/EHDP-data. The analysis uses `previous_years.csv` for 2017 to 2025 and `edheat2026_live.csv` for 2026. The other files in that folder are older or provisional versions of the same series and are kept only for reference.
-- **NWS forecasts** (`data/raw/iem/mos/`): extended-range MOS (MEX) forecasts for LaGuardia, 2021 to 2026, from the Iowa Environmental Mesonet archive.
-- **NWS heat alerts** (`data/raw/iem/alerts/`): watches, warnings, and advisories for forecast zone NYZ072, from the Iowa Environmental Mesonet.
-- **Heat Vulnerability Index** (`data/external/ehdp/heat-vulnerability-index/`): neighborhood scores from 1 to 5, from the same NYC Health repository.
-- **Cooling sites** (`data/external/nyc-open-data/`): NYC Parks outdoor cooling features from NYC Open Data. These are not indoor cooling centers and are not used in the model.
+| Data | Source | How obtained |
+|---|---|---|
+| Daily heat-syndrome ED visits and observed max heat at LaGuardia, May-Sep 2017-2026 | NYC DOHMH, [nychealth/EHDP-data](https://github.com/nychealth/EHDP-data) | `python -m heatrisk.download` (pinned to commit `08d6e68`) |
+| Every published version of the 2021-2026 live ED files, with publication time | Git history of the same repository | `git clone --filter=blob:none https://github.com/nychealth/EHDP-data` then `python -m heatrisk.vintages <clone>` (built from commit `19d060f`, 16 Dec 2026) |
+| NWS GFS-MEX MOS forecasts, KLGA, 00 and 12 UTC runs, 2021-2026 | [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/mos/fe.phtml) | Web form; settings in `docs/data_log.md` |
+| NWS heat advisories and warnings, zone NYZ072 | [IEM VTEC search](https://mesonet.agron.iastate.edu/vtec/search.php) | Web form; settings in `docs/data_log.md` |
 
-`data/README.md` describes each folder, and `docs/data_log.md` records the source link and download settings for every file.
+**Processing:** `heatrisk.features.build_eligible_table` makes one row per 8 a.m. decision. It uses the 00 UTC forecast run (the 12 UTC run is nominally issued at the decision time) and ED history ending at least two days before the decision. `check_eligibility` enforces these release rules.
 
-## Known reproducibility limitations
+## Known limitations
 
-- The NYC Health files are pinned to one commit of nychealth/EHDP-data, so `python -m heatrisk.download` returns the same files used here. NYC may revise the series later, and those revisions will not show up unless you download with `--latest`.
-- The 2026 ED counts are provisional and may still change at the source.
-- The forecast and alert files were downloaded through web forms on the Iowa Environmental Mesonet site, not by a script. `docs/data_log.md` lists the settings used.
-- Archived MEX forecasts only start in July 2020, so the forecast-based analysis covers 2021 to 2026.
-- The ED counts are revised values, not exactly what was available in real time, so the measured performance may be somewhat better than it would be in live use.
-- `decision.py` still uses an earlier, simpler threshold formula. It will be updated to match the dossier in the next milestone.
+- Six seasons, three outer test seasons and 48 test high-burden days. Season-level uncertainty is large.
+- 2026 had been examined in earlier milestones, so it is reported as retrospective evidence, not an untouched test.
+- The loss scores retrospective prioritization, not cases prevented. Historical ED counts already reflect past activations.
+- The cause of the 2025-26 rise in ED counts (mostly on cool days) is unexplained.
+- The exact release time of MEX bulletins is not archived. The 00 UTC run is used because its 8 p.m. run time leaves 12 hours before the decision.
+- 2026 ED counts are provisional at the source.

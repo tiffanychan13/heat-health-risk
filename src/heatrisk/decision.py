@@ -1,15 +1,15 @@
-"""Decision rule: turn predicted risk p-hat into a cooling-center activation decision."""
+"""Superseded by heatrisk.policies (kept so Milestone 2 notebooks still run).
+
+The Milestone 2 cost-threshold helper. The final decision contract,
+L_D(a, Y) = a(1 - Y) + c(1 - a)Y with threshold 1/(1 + c), lives in
+heatrisk.policies; cost_threshold(1, c) equals policies.tau(c).
+"""
 
 import numpy as np
 
 
 def cost_threshold(cost_false_alarm: float, cost_miss: float) -> float:
-    """Bayes-optimal threshold eta for activating when p-hat >= eta.
-
-    Activate if the expected cost of not activating (p * cost_miss) is at least
-    the expected cost of activating needlessly ((1 - p) * cost_false_alarm),
-    which gives eta = cost_false_alarm / (cost_false_alarm + cost_miss).
-    """
+    """Bayes-optimal threshold: activate when p-hat >= cost_fa / (cost_fa + cost_miss)."""
     if cost_false_alarm < 0 or cost_miss < 0:
         raise ValueError("Costs must be non-negative.")
     total = cost_false_alarm + cost_miss

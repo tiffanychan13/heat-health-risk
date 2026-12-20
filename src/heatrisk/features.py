@@ -142,3 +142,127 @@ def high_burden_threshold(ed: pd.DataFrame, seasons, q: float = 0.90) -> float:
     training seasons only, so the test season's data never shapes the definition.
     """
     return float(ed.loc[ed["season"].isin(list(seasons)), "N"].quantile(q))
+
+
+# ---------------------------------------------------------------------------
+# Decision-time-eligible table (final report)
+# ---------------------------------------------------------------------------
+# The Milestone 3 table above used the 12 UTC forecast run and yesterday's ED
+# count. Neither is available at 8 a.m.:
+#   * the 12 UTC run is nominally issued AT 8 a.m. EDT and its guidance is
+#     produced hours later, so the latest usable run is 00 UTC (8 p.m. the
+#     evening before);
+#   * the Health Department publishes day t-1 around noon on day t
+#     (see heatrisk.vintages), so at 8 a.m. the newest count is t-2.
+# build_eligible_table encodes these release times explicitly.
+
+DECISION_HOUR = 8            # local decision time, a.m.
+ED_RELEASE_LAG = 2           # days: newest ED count at 8 a.m. is t-2
+FORECAST_RUN_UTC = 0         # 00 UTC run: issued 8 p.m. EDT on t-1
+
+WEATHER_FEATURES = ["F_target", "F_prev", "F_next"]
+CONTEXT_FEATURES = ["day_of_season"]
+OBS_WEATHER_FEATURES = ["H_lag1"]
+
+
+def ed_features(lag: int):
+    """Names of the ED-history features ending ``lag`` days before the decision."""
+    return [f"N_lag{lag}", f"N_mean3_lag{lag}"]
+
+
+def forecast_runs(mos: pd.DataFrame, run_hour_utc: int) -> pd.DataFrame:
+    """Daily max-heat forecasts indexed by the decision day that can use them.
+
+    For the 00 UTC run of UTC date D (8 p.m. EDT on D-1) the decision day is D.
+    For the 12 UTC run (8 a.m. EDT on D) the decision day is also D; this is
+    the Milestone 3 timing, kept only for comparison. ``lead`` = s - t.
+    """
+    fc = mos[(mos["runtime"].dt.hour == run_hour_utc) & (mos["ftime"].dt.hour == 0)].copy()
+    fc["t"] = fc["runtime"].dt.tz_localize(None).dt.normalize()          # UTC date = decision day
+    fc["s"] = fc["ftime"].dt.tz_convert(NY_TZ).dt.tz_localize(None).dt.normalize()
+    fc["lead"] = (fc["s"] - fc["t"]).dt.days
+    fc["F"] = np.maximum(heat_index(fc["n_x"], fc["dpt"]), fc["n_x"])
+    fc["issued_utc"] = fc["runtime"]
+    return fc[["t", "s", "lead", "F", "issued_utc"]].reset_index(drop=True)
+
+
+def build_eligible_table(ed: pd.DataFrame, mos: pd.DataFrame, heat_alerts: pd.DataFrame,
+                         run_hour_utc: int = FORECAST_RUN_UTC,
+                         ed_lags=(1, 2, 3, 7)) -> pd.DataFrame:
+    """One row per 8 a.m. decision on day t for target day s = t + 1.
+
+    Weather features come from one forecast run (default 00 UTC). ED-history
+    features are built for every lag k in ``ed_lags`` (count on t-k and the
+    mean of t-k .. t-k-2), from the final revised series; the as-of-8 a.m.
+    published versions are attached separately by ``heatrisk.vintages``.
+
+    Rows are kept when t and s are in May-Sep and the forecasts and outcome
+    exist. ED features may be missing; models drop rows only for the
+    features they use, and comparisons are always made on a common set of days.
+    """
+    if run_hour_utc != 0:
+        raise ValueError("Only the 00 UTC run is available at 8 a.m.; use "
+                         "build_decision_table for the Milestone 3 (12 UTC) timing.")
+    fc = forecast_runs(mos, run_hour_utc)
+    F = fc.pivot_table(index="t", columns="lead", values="F")
+    issued = fc.groupby("t")["issued_utc"].first()
+
+    cal = pd.date_range(ed["date"].min(), ed["date"].max())
+    N = ed.set_index("date")["N"].reindex(cal)
+    H = ed.set_index("date")["H"].reindex(cal)
+
+    d = pd.DataFrame(index=pd.DatetimeIndex(F.index, name="t"))
+    d["s"] = d.index + pd.Timedelta(days=1)
+    d["fc_issued_utc"] = pd.DatetimeIndex(issued.reindex(d.index).values).tz_localize("UTC")
+    d["decision_utc"] = (d.index + pd.Timedelta(hours=DECISION_HOUR)).tz_localize(NY_TZ).tz_convert("UTC")
+    d["F_prev"] = F.get(0)        # forecast for today (t)
+    d["F_target"] = F.get(1)      # forecast for tomorrow (s)
+    d["F_next"] = F.get(2)        # forecast for s + 1
+    for k in ed_lags:
+        d[f"N_lag{k}"] = N.shift(k).reindex(d.index).values
+        d[f"N_mean3_lag{k}"] = N.shift(k).rolling(3).mean().reindex(d.index).values
+    d["H_lag1"] = H.shift(1).reindex(d.index).values       # observed max heat yesterday (ASOS, real time)
+    d["season"] = d.index.year
+    d["day_of_season"] = (d["s"] - pd.to_datetime(d["season"].astype(str) + "-05-01")).dt.days
+    d["nws_alert"] = alert_in_effect(pd.DatetimeIndex(d["s"]), heat_alerts)
+    d["nws_alert_known"] = alert_known_by(pd.DatetimeIndex(d["s"]), heat_alerts,
+                                          pd.DatetimeIndex(d["decision_utc"]))
+    d["N_target"] = N.reindex(d["s"]).values
+    d["H_target"] = H.reindex(d["s"]).values
+
+    keep = _in_season(d.index) & _in_season(pd.DatetimeIndex(d["s"]))
+    d = d[keep].dropna(subset=WEATHER_FEATURES + ["N_target"])
+    d["N_target"] = d["N_target"].astype(int)
+    return d
+
+
+def alert_known_by(days: pd.DatetimeIndex, heat_alerts: pd.DataFrame, cutoff_utc) -> np.ndarray:
+    """1 if a heat alert covering day s had already been issued by the decision time."""
+    start = days.tz_localize(NY_TZ).tz_convert("UTC")
+    end = (days + pd.Timedelta(days=1)).tz_localize(NY_TZ).tz_convert("UTC")
+    issued = heat_alerts["issued"].values
+    expired = heat_alerts["expired"].values
+    out = []
+    for s, e, c in zip(start, end, pd.DatetimeIndex(cutoff_utc)):
+        out.append(int(((issued < e.to_datetime64()) & (expired > s.to_datetime64())
+                        & (issued <= c.to_datetime64())).any()))
+    return np.array(out)
+
+
+def check_eligibility(d: pd.DataFrame, features) -> None:
+    """Assert every feature used was released before the 8 a.m. decision.
+
+    Raises AssertionError naming the offending feature. Release rules:
+      forecasts  F_*         run issue time < decision time
+      ED counts  N_lag{k}    k >= ED_RELEASE_LAG
+      observed   H_lag1      yesterday's station observation (real time)
+      calendar   day_of_season
+    """
+    for f in features:
+        if f.startswith("F_"):
+            assert (d["fc_issued_utc"] < d["decision_utc"]).all(), f"{f}: forecast issued after decision"
+        elif f.startswith("N_"):
+            k = int(f.rsplit("lag", 1)[1])
+            assert k >= ED_RELEASE_LAG, f"{f}: ED count for t-{k} is not published by 8 a.m."
+        elif f not in OBS_WEATHER_FEATURES + CONTEXT_FEATURES:
+            raise AssertionError(f"{f}: no release rule recorded")

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heatrisk"
-version = "0.1.0"
-description = "NYC heat-related ED-visit risk prediction and heat-response activation decision rule"
+version = "1.0.0"
+description = "NYC heat-response activation: forecast-based risk of a high-burden heat ED day and a cost-ratio activation rule"
 requires-python = ">=3.10"
 authors = [{ name = "Tiffany Chan" }]
 

@@ -38,3 +38,12 @@ Record every dataset download here so results can be reproduced.
 
 - **Neither file lists indoor cooling centers** (air-conditioned libraries, senior centers, etc.). NYC Emergency Management reported 622 registered cooling centers in 2024, but no downloadable location dataset was found.
 - `cool_it_nyc_2020_cooling_sites.csv` covers only 2020 and four boroughs (no Staten Island). NYC Parks placed these features in HVI 4–5 neighborhoods, so using them to rank neighborhoods partly reflects HVI itself (circularity).
+
+## Final report additions (2026-12-20)
+
+| Date built | Files | Saved to | Source | Notes |
+|---|---|---|---|---|
+| 2026-12-20 | `ed_vintages.csv` | `data/raw/ehdp/heat-syndrome-vintages/` | Git history of [nychealth/EHDP-data](https://github.com/nychealth/EHDP-data), all commits touching `edheatYYYY_live.csv` under its four historical folder names, up to commit `19d060f` (2026-12-16) | 566 published versions, 42,785 rows (pub time in New York local time, file year, commit, date, N, H). Built with `python -m heatrisk.vintages <clone>`. No version was published before 8 a.m.; 97.7% end the day before publication. |
+
+### Forecast run used for decisions
+- The final report uses the **00 UTC** MEX run (run time 8 p.m. EDT on the evening before the decision). The 12 UTC run's nominal run time equals the 8 a.m. decision time, so its guidance cannot be available then. Iowa Environmental Mesonet does not archive the MEX bulletin release times.
